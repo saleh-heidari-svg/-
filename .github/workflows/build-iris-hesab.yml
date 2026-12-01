@@ -1,0 +1,46 @@
+name: Build Iris Hesab (Windows EXE)
+on:
+  push:
+    paths: ["iris-hesab/**", ".github/workflows/build-iris-hesab.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: iris-hesab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install deps
+        run: python -m pip install PySide6 jdatetime cryptography requests pyinstaller
+      - name: Generate keys (TEST build)
+        run: python license_manager/license_manager.py init
+      - name: Build app
+        env: { PYTHONPATH: app }
+        run: python -m PyInstaller --noconfirm --windowed --name IrisHesab --paths app --add-data "app/fonts;fonts" --distpath dist_easy --workpath build_tmp app/main.py
+      - name: Build license manager
+        env: { PYTHONPATH: app }
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --name IrisLicenseManager --paths app --hidden-import security --hidden-import pubkey --hidden-import appsecret --distpath dist_easy --workpath build_tmp license_manager/license_manager.py
+          copy license_manager\developer_private.key dist_easy\
+        shell: cmd
+      - name: Installer
+        shell: cmd
+        run: |
+          if not exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" choco install innosetup -y --no-progress
+          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup_ci.iss
+      - name: Zip license manager
+        shell: pwsh
+        run: Compress-Archive -Path dist_easy\IrisLicenseManager.exe,dist_easy\developer_private.key -DestinationPath Output\IrisLicenseManager.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: iris-hesab-v1.0.${{ github.run_number }}
+          name: "آیریس حساب نسخه تست 1.0.${{ github.run_number }}"
+          body: "فایل نصب: IrisHesab_Setup.exe — پنل لایسنس: IrisLicenseManager.zip (نسخه تست)"
+          files: |
+            iris-hesab/Output/IrisHesab_Setup.exe
+            iris-hesab/Output/IrisLicenseManager.zip
